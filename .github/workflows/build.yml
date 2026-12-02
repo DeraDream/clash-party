@@ -208,74 +208,16 @@ jobs:
           npm_config_arch: ${{ matrix.arch }}
           npm_config_target_arch: ${{ matrix.arch }}
         run: pnpm prepare --${{ matrix.arch }}
-      - name: Import Developer ID application certificate
-        shell: bash
-        env:
-          MACOS_CSC_LINK: ${{ secrets.CSC_LINK }}
-          MACOS_CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-
-          keychain="$RUNNER_TEMP/build.keychain-db"
-          keychain_password="$(openssl rand -hex 24)"
-          certificate="$RUNNER_TEMP/developer-id.p12"
-          printf '%s' "$MACOS_CSC_LINK" | base64 --decode > "$certificate"
-
-          security create-keychain -p "$keychain_password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$keychain_password" "$keychain"
-          security import "$certificate" -k "$keychain" -P "$MACOS_CSC_KEY_PASSWORD" -A \
-            -T /usr/bin/codesign -T /usr/bin/security
-          rm -f "$certificate"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
-            -k "$keychain_password" "$keychain" >/dev/null 2>&1 \
-            || echo "::warning::set-key-partition-list was refused; relying on the -A import"
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          security default-keychain -s "$keychain"
-
-          identity="$(security find-identity -v -p codesigning "$keychain" \
-            | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
-          if [ -z "$identity" ]; then
-            echo "No 'Developer ID Application' identity in the imported certificate."
-            security find-identity -v -p codesigning "$keychain" || true
-            exit 1
-          fi
-          echo "Signing identity: $identity"
-          signing_name="${identity#Developer ID Application: }"
-          {
-            echo "CSC_KEYCHAIN=$keychain"
-            echo "CSC_NAME=$signing_name"
-          } >> "$GITHUB_ENV"
+      # No Apple Developer account: build an ad-hoc-signed app in an unsigned pkg.
+      # This is for manual testing; Gatekeeper will not trust it as a notarized release.
       - name: Build
         env:
           npm_config_arch: ${{ matrix.arch }}
           npm_config_target_arch: ${{ matrix.arch }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           chmod +x build/pkg-scripts/postinstall build/pkg-scripts/preinstall
           pnpm build:mac --${{ matrix.arch }}
-      - name: Setup temporary installer signing keychain
-        uses: apple-actions/import-codesign-certs@v6
-        with:
-          p12-file-base64: ${{ secrets.CSC_INSTALLER_LINK }}
-          p12-password: ${{ secrets.CSC_INSTALLER_KEY_PASSWORD }}
-      - name: Sign the Apple pkg
-        run: |
-          for pkg_name in $(ls -1 dist/*.pkg); do
-            pkg_name=$(ls -1 dist/*.pkg)
-            mv $pkg_name Unsigned-Workbench.pkg
-            productsign --sign "Developer ID Installer: Prometheus Advertising Corp (489PDK5LP3)" Unsigned-Workbench.pkg $pkg_name
-            rm -f Unsigned-Workbench.pkg
-            xcrun notarytool submit $pkg_name --apple-id $APPLE_ID --team-id $APPLE_TEAM_ID --password $APPLE_APP_SPECIFIC_PASSWORD --wait
-            xcrun stapler staple $pkg_name
-          done
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - name: Generate checksums
         run: pnpm checksum .pkg
       - name: Copy Legacy Artifacts

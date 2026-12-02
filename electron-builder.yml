@@ -43,6 +43,9 @@ nsis:
   perMachine: true
   createDesktopShortcut: always
 mac:
+  # Apple Silicon requires code signatures; ad-hoc signing needs no Developer ID.
+  # The resulting pkg is unsigned and cannot be notarized.
+  identity: '-'
   target:
     - target: pkg
       arch:
@@ -50,6 +53,7 @@ mac:
   extraResources:
     - from: './build/pkg-scripts/party.mihomo.helper.plist'
       to: 'files/party.mihomo.helper.plist'
+  entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   hardenedRuntime: true
   gatekeeperAssess: false
