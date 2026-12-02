@@ -17,7 +17,7 @@ describe('po0 HTTP client', () => {
       body: status([{ ip: '203.0.113.0/24', slot: 1 }])
     }))
     const result = await new Po0Client(send).call(token, '', 'GET', true)
-    expect(send).toHaveBeenCalledWith('GET', token, 5000, undefined)
+    expect(send).toHaveBeenCalledWith('GET', token, 15000, undefined)
     expect(result.type).toBe('applied')
     expect(result.whitelist).toEqual([{ ip: '203.0.113.0/24', slot: 1 }])
   })
@@ -67,5 +67,23 @@ describe('po0 HTTP client', () => {
     const result = await new Po0Client(send).call(token, '', 'GET', true)
     expect(send).toHaveBeenCalledOnce()
     expect(result.type).toBe('error')
+  })
+
+  it('keeps another token request alive when one token loses its connection', async () => {
+    let finishSecond!: (value: { status: number; body: string }) => void
+    const second = new Promise<{ status: number; body: string }>((resolve) => {
+      finishSecond = resolve
+    })
+    const client = new Po0Client(async (_method, currentToken) => {
+      if (currentToken === token) throw new Error('socket hang up')
+      return second
+    })
+    const reset = vi.spyOn(client, 'reset')
+    const failed = client.call(token, '', 'GET', true)
+    const successful = client.call('pgnfw_second', '', 'GET', true)
+    expect((await failed).type).toBe('error')
+    expect(reset).not.toHaveBeenCalled()
+    finishSecond({ status: 200, body: status(['203.0.113.0/24']) })
+    expect((await successful).type).toBe('applied')
   })
 })

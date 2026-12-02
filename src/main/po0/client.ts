@@ -94,7 +94,9 @@ export class Po0Client {
         const response = await (this.transport ?? this.send.bind(this))(
           method,
           token,
-          poll ? 5000 : 20000,
+          // The polling interval is the delay between rounds, not the request deadline.
+          // Allow a slow TLS handshake without aborting every read-only check.
+          poll ? 15000 : 20000,
           signal
         )
         let data: Record<string, unknown> | undefined
@@ -147,7 +149,8 @@ export class Po0Client {
         return result
       } catch (error) {
         if (signal?.aborted) break
-        this.reset()
+        // Node drops broken or aborted sockets from the Agent automatically. Destroying
+        // the shared Agent here would also abort other tokens' in-flight requests.
         lastError = String(error).replaceAll(token, po0TokenLabel(token))
       }
     }
