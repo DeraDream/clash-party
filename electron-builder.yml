@@ -5,7 +5,6 @@ directories:
 files:
   - '!**/.vscode/*'
   - '!src/*'
-  - '!aur/*'
   - '!images/*'
   - '!scripts/*'
   - '!extra/*'
@@ -45,7 +44,9 @@ nsis:
   createDesktopShortcut: always
 mac:
   target:
-    - pkg
+    - target: pkg
+      arch:
+        - arm64
   extraResources:
     - from: './build/pkg-scripts/party.mihomo.helper.plist'
       to: 'files/party.mihomo.helper.plist'
@@ -58,6 +59,7 @@ mac:
     - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
     - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
   notarize: false
+  minimumSystemVersion: '11.0.0'
   artifactName: clash-party-macos-${version}-${arch}.${ext}
 pkg:
   allowAnywhere: false
@@ -66,63 +68,5 @@ pkg:
   background:
     alignment: bottomleft
     file: build/background.png
-linux:
-  executableName: mihomo-party
-  icon: build/icon.png
-  extraFiles:
-    - from: './build/icon.png'
-      to: 'icon.png'
-    - from: './build/linux/install.sh'
-      to: 'install.sh'
-  desktop:
-    entry:
-      Name: Clash Party
-      GenericName: Proxy Client
-      Comment: A GUI client based on Mihomo
-      MimeType: 'x-scheme-handler/clash;x-scheme-handler/mihomo'
-      Keywords: proxy;clash;mihomo;vpn;
-      StartupWMClass: mihomo-party
-      Icon: mihomo-party
-  target:
-    - deb
-    - rpm
-    - pacman
-    - tar.gz
-  maintainer: mihomo-party-org
-  category: Utility
-  artifactName: clash-party-linux-${version}-${arch}.${ext}
-deb:
-  afterInstall: 'build/linux/postinst'
-  afterRemove: 'build/linux/postuninst'
-  fpm:
-    - --depends
-    - wl-clipboard
-rpm:
-  afterInstall: 'build/linux/postinst'
-  afterRemove: 'build/linux/postuninst'
-  fpm:
-    - --depends
-    - wl-clipboard
-    - '--rpm-rpmbuild-define'
-    - '_build_id_links none'
-pacman:
-  afterInstall: 'build/linux/postinst'
-  afterRemove: 'build/linux/postuninst'
-  fpm:
-    - --pacman-compression
-    - zstd
-  depends:
-    - alsa-lib
-    - gtk3
-    - libnotify
-    - nss
-    - libxss
-    - libxtst
-    - xdg-utils
-    - at-spi2-core
-    - util-linux-libs
-    - libsecret
-    - wl-clipboard
-  artifactName: clash-party-linux-${version}-${arch}.pkg.tar.zst
 npmRebuild: true
 publish: []
