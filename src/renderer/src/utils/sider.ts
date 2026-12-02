@@ -17,6 +17,7 @@ export const SIDER_CARD_ROUTES: Record<SiderCardKey, string> = {
   log: '/logs',
   substore: '/substore',
   network: '/network',
+  po0: '/po0',
   usage: '/traffic'
 }
 
@@ -25,7 +26,12 @@ export function mergeSiderOrder(saved: string[] = []): SiderCardKey[] {
     SIDER_CARD_KEYS.includes(key as SiderCardKey)
   )
   const missing = SIDER_CARD_KEYS.filter((key) => !valid.includes(key))
-  return [...valid, ...missing]
+  const merged = [...valid, ...missing.filter((key) => key !== 'po0')]
+  if (missing.includes('po0')) {
+    const networkIndex = merged.indexOf('network')
+    merged.splice(networkIndex + 1, 0, 'po0')
+  }
+  return merged
 }
 
 export function getSiderCardRoute(card?: string): string {

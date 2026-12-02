@@ -37,6 +37,7 @@ export const DEFAULT_SIDER_ORDER: SiderCardKey[] = [
   'log',
   'substore',
   'network',
+  'po0',
   'usage'
 ]
 

@@ -46,7 +46,8 @@ function spawnCommand(command, { stdio = 'inherit' } = {}) {
     })
   }
 
-  return spawnSync('sh', ['-lc', command], {
+  // A login shell replaces PATH on some systems, hiding Corepack/pnpm from nested scripts.
+  return spawnSync('sh', ['-c', command], {
     cwd: process.cwd(),
     stdio
   })

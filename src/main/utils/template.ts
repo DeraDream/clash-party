@@ -1,3 +1,4 @@
+import { DEFAULT_PO0_SETTINGS } from '../../shared/po0'
 import {
   DEFAULT_CONTROL_DNS,
   DEFAULT_CONTROL_SNIFF,
@@ -18,6 +19,7 @@ import {
 } from '../../shared/appConfig'
 
 export const defaultConfig: IAppConfig = {
+  po0: DEFAULT_PO0_SETTINGS,
   mcpEnabled: false,
   mcpAllowWrites: false,
   mcpAutoApprove: false,

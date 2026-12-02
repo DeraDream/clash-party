@@ -25,6 +25,7 @@ import { deepMerge } from '../utils/merge'
 import { createLogger } from '../utils/logger'
 import { decryptAgeContent } from '../utils/age'
 import { DEFAULT_CONTROL_DNS, DEFAULT_CONTROL_SNIFF } from '../../shared/appConfig'
+import { PO0_DIRECT_CIDR, PO0_DIRECT_RULE } from '../../shared/po0'
 import { atomicWriteFile } from '../utils/safeFile'
 import { evaluateDnsOverrideGuard, type DnsOverrideGuardResult } from './dnsOverrideGuard'
 
@@ -243,6 +244,22 @@ export async function generateProfile(
       'Added Smart Override proxy server TUN route excludes',
       addedProxyServerRouteExcludes
     )
+  }
+  // Keep the po0 API on the physical network in rule and global/TUN modes.
+  // Only the generated runtime config is changed; the subscription and saved overrides remain intact.
+  if (appConfig.po0?.enable) {
+    const rules = profile.rules as unknown as string[] | undefined
+    profile.rules = [
+      PO0_DIRECT_RULE,
+      ...(rules ?? []).filter((rule) => rule !== PO0_DIRECT_RULE)
+    ] as unknown as []
+    if (profile.tun?.enable) {
+      const exclude = profile.tun['route-exclude-address'] ?? []
+      profile.tun['route-exclude-address'] = [
+        ...exclude.filter((cidr) => cidr !== PO0_DIRECT_CIDR),
+        PO0_DIRECT_CIDR
+      ]
+    }
   }
   // 删除空的局域网允许列表，避免局域网访问异常
   if (!profile['lan-allowed-ips']?.length) {

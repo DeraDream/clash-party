@@ -5,11 +5,12 @@ const h = vi.hoisted(() => ({
   profile: {} as Record<string, unknown>,
   controled: {} as Record<string, unknown>,
   overrides: {} as Record<string, string>,
-  written: ''
+  written: '',
+  po0Enabled: false
 }))
 
 vi.mock('../config', () => ({
-  getAppConfig: async () => ({}),
+  getAppConfig: async () => ({ po0: { enable: h.po0Enabled } }),
   getProfileConfig: async () => ({ current: 'sub' }),
   getProfileItem: async () => ({ id: 'sub', type: 'remote', override: Object.keys(h.overrides) }),
   getProfile: async () => structuredClone(h.profile),
@@ -53,12 +54,39 @@ async function generatedTun(): Promise<Record<string, unknown>> {
 beforeEach(() => {
   vi.resetModules()
   h.written = ''
+  h.po0Enabled = false
   h.overrides = {}
   h.profile = { proxies: [], rules: [] }
   // What the TUN page stores when its exclude list was never filled in.
   h.controled = {
     tun: { enable: true, stack: 'mixed', 'dns-hijack': ['any:53'], 'route-exclude-address': [] }
   }
+})
+
+describe('po0 runtime routing', () => {
+  it('prepends DIRECT and adds the TUN exclusion only when enabled', async () => {
+    h.po0Enabled = true
+    h.profile.rules = ['MATCH,Proxy']
+    h.controled.mode = 'global'
+    const tun = await generatedTun()
+    const config = parse(h.written) as { rules: string[] }
+    expect(config.rules[0]).toBe('IP-CIDR,124.221.69.228/32,DIRECT,no-resolve')
+    expect(tun['route-exclude-address']).toEqual(['124.221.69.228/32'])
+    expect(h.profile.rules).toEqual(['MATCH,Proxy'])
+    expect(h.controled.tun).toEqual({
+      enable: true,
+      stack: 'mixed',
+      'dns-hijack': ['any:53'],
+      'route-exclude-address': []
+    })
+  })
+
+  it('does not inject a rule or exclusion when disabled', async () => {
+    const tun = await generatedTun()
+    const config = parse(h.written) as { rules: string[] }
+    expect(config.rules).not.toContain('IP-CIDR,124.221.69.228/32,DIRECT,no-resolve')
+    expect(tun['route-exclude-address']).toEqual([])
+  })
 })
 
 describe('TUN route-exclude-address', () => {

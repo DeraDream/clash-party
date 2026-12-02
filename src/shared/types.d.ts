@@ -17,6 +17,7 @@ type SiderCardKey =
   | 'log'
   | 'substore'
   | 'network'
+  | 'po0'
   | 'usage'
 type NetworkInfoCardKey = 'ip' | 'topology' | 'latency'
 type AppTheme = 'system' | 'light' | 'dark'
@@ -283,6 +284,7 @@ interface ISmartModelStatus {
 }
 
 interface IAppConfig {
+  po0?: import('./po0').Po0Settings
   mcpEnabled?: boolean
   mcpAllowWrites?: boolean
   mcpAutoApprove?: boolean

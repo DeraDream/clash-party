@@ -35,6 +35,8 @@ const validInvokeChannels = [
   // Config
   'getAppConfig',
   'patchAppConfig',
+  'getPo0State',
+  'runPo0',
   'importMcpAgent',
   'getControledMihomoConfig',
   'patchControledMihomoConfig',

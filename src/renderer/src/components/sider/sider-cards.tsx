@@ -25,6 +25,7 @@ import MihomoCoreCard from '@renderer/components/sider/mihomo-core-card'
 import ResourceCard from '@renderer/components/sider/resource-card'
 import SubStoreCard from '@renderer/components/sider/substore-card'
 import NetworkCard from '@renderer/components/sider/network-card'
+import Po0Card from '@renderer/components/sider/po0-card'
 import UsageCard from '@renderer/components/sider/usage-card'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { mergeSiderOrder, SIDER_CARD_ROUTES } from '@renderer/utils/sider'
@@ -46,6 +47,7 @@ const componentMap: Record<SiderCardKey, React.FC<{ iconOnly?: boolean; expanded
   override: OverrideCard,
   substore: SubStoreCard,
   network: NetworkCard,
+  po0: Po0Card,
   usage: UsageCard
 }
 

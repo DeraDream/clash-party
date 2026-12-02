@@ -1,4 +1,5 @@
 import { TitleBarOverlayOptions } from 'electron'
+import type { Po0State } from '../../../shared/po0'
 import type { McpAgent, McpAgentImportResult } from '../../../shared/mcp-agents'
 import type {
   TrafficUsageAggregate,
@@ -63,6 +64,8 @@ interface IpcApi {
   // Config
   getAppConfig: (force?: boolean) => Promise<IAppConfig>
   patchAppConfig: (patch: Partial<IAppConfig>) => Promise<void>
+  getPo0State: () => Promise<Po0State>
+  runPo0: (kind: 'query' | 'whitelist') => Promise<Po0State>
   importMcpAgent: (agent: McpAgent) => Promise<McpAgentImportResult>
   setControlDns: (enabled: boolean, confirmation?: string) => Promise<IControlDnsApplyResult>
   takeDnsOverrideAutoDisabledNotice: () => Promise<boolean>
@@ -314,6 +317,8 @@ export const {
   // Config
   getAppConfig,
   patchAppConfig,
+  getPo0State,
+  runPo0,
   importMcpAgent,
   setControlDns,
   takeDnsOverrideAutoDisabledNotice,

@@ -7,6 +7,7 @@ import {
   Logs,
   Mihomo,
   NetworkPageComponent,
+  Po0,
   Override,
   Profiles,
   Proxies,
@@ -34,6 +35,10 @@ const routes = [
   {
     path: '/network',
     element: <NetworkPageComponent />
+  },
+  {
+    path: '/po0',
+    element: <Po0 />
   },
   {
     path: '/mihomo',

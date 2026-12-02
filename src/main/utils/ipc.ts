@@ -3,6 +3,7 @@ import v8 from 'v8'
 import { readFile } from 'fs/promises'
 import { app, ipcMain } from 'electron'
 import i18next from 'i18next'
+import { getPo0State, runPo0 } from '../po0/service'
 import type { McpAgent } from '../../shared/mcp-agents'
 import {
   mihomoChangeProxy,
@@ -303,6 +304,8 @@ const asyncHandlers: Record<string, AsyncFn> = {
   // Config
   getAppConfig,
   patchAppConfig,
+  getPo0State: async () => getPo0State(),
+  runPo0,
   importMcpAgent: async (agent: McpAgent) => (await import('../mcp/agents')).importMcpAgent(agent),
   getControledMihomoConfig,
   patchControledMihomoConfig,

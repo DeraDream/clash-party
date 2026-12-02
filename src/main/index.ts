@@ -1,7 +1,7 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
-import { app, dialog, ipcMain } from 'electron'
+import { app, dialog, ipcMain, powerMonitor } from 'electron'
 import i18next from 'i18next'
 import { initI18n } from '../shared/i18n'
 import { registerIpcMainHandlers } from './utils/ipc'
@@ -46,6 +46,7 @@ import {
 import { configureAppPaths } from './utils/dirs'
 import { setTrafficUsageEnabled } from './traffic/recorder'
 import { stopMcpServer, syncMcpServer } from './mcp'
+import { po0NetworkChanged, startPo0, stopPo0 } from './po0/service'
 
 async function getWindowsPowerShellMajorVersion(): Promise<number | null> {
   // 仅 PS 3.0+ 写入 \3\ 键（\1\ 键恒为 2.0，不可用）。
@@ -371,6 +372,15 @@ app
         completeCoreInitialization(true)
       }
     })()
+
+    powerMonitor.on('resume', po0NetworkChanged)
+    app.once('will-quit', () => {
+      powerMonitor.removeListener('resume', po0NetworkChanged)
+      stopPo0()
+    })
+    void coreStartPromise
+      .then(() => startPo0())
+      .catch((error) => mainLogger.warn('Failed to start po0', error))
 
     const monitorPromise = (async (): Promise<void> => {
       try {

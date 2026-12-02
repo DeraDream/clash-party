@@ -3,6 +3,7 @@ import { onInitialContentReady } from '@renderer/utils/startup'
 import { createPreloadablePage } from './preloadable-page'
 
 const NetworkPage = createPreloadablePage(() => import('@renderer/pages/network'))
+const Po0Page = createPreloadablePage(() => import('@renderer/pages/po0'))
 const OverridePage = createPreloadablePage(() => import('@renderer/pages/override'))
 const ProxiesPage = createPreloadablePage(() => import('@renderer/pages/proxies'))
 const RulesPage = createPreloadablePage(() => import('@renderer/pages/rules'))
@@ -20,6 +21,7 @@ const SubStorePage = createPreloadablePage(() => import('@renderer/pages/substor
 const TrafficPage = createPreloadablePage(() => import('@renderer/pages/traffic'))
 
 export const NetworkPageComponent = NetworkPage.Page
+export const Po0 = Po0Page.Page
 export const Override = OverridePage.Page
 export const Proxies = ProxiesPage.Page
 export const Rules = RulesPage.Page
@@ -54,6 +56,7 @@ const remainingPageLoaders: Array<() => Promise<unknown>> = [
   LogsPage.preload,
   SubStorePage.preload,
   NetworkPage.preload,
+  Po0Page.preload,
   TrafficPage.preload
 ]
 const routePreloadStartDelay = 1000
