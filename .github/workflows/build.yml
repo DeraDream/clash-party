@@ -8,6 +8,11 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/workflows/issues.yml'
   workflow_dispatch:
+    inputs:
+      build_macos:
+        description: 'Build macOS on GitHub runners (normally built locally)'
+        type: boolean
+        default: false
 
 permissions: write-all
 
@@ -174,7 +179,7 @@ jobs:
 
   macos:
     needs: [cleanup-dev-release]
-    if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_macos))
     strategy:
       fail-fast: false
       matrix:
