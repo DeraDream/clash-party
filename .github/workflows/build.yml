@@ -1,16 +1,14 @@
 name: Build
+# Release candidates are built as artifacts; version tags do not publish automatically.
 on:
-  push:
-    tags:
-      - v*
-    paths-ignore:
-      - 'README.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/workflows/issues.yml'
   workflow_dispatch:
     inputs:
       build_macos:
         description: 'Build macOS on GitHub runners (normally built locally)'
+        type: boolean
+        default: false
+      release_candidate:
+        description: 'Build Windows packages with the exact package.json version; do not publish'
         type: boolean
         default: false
 
@@ -21,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Delete Dev Release Assets
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.release_candidate
         continue-on-error: true
         run: |
           # Get release ID for dev tag
@@ -96,7 +94,7 @@ jobs:
         run: echo "Skipping cleanup for tag release"
   windows:
     needs: [cleanup-dev-release]
-    if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    if: always() && github.event_name == 'workflow_dispatch' && needs.cleanup-dev-release.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -121,7 +119,7 @@ jobs:
           npm_config_target_arch: ${{ matrix.arch }}
         run: pnpm install
       - name: Update Version for Dev Build
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.release_candidate
         env:
           GITHUB_EVENT_NAME: workflow_dispatch
         run: node scripts/update-version.mjs
@@ -155,17 +153,8 @@ jobs:
             dist/*setup.exe
             dist/*portable.7z
           if-no-files-found: error
-      - name: Publish Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/*.sha256
-            dist/*setup.exe
-            dist/*portable.7z
-          token: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish Dev Release
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.release_candidate
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dev
@@ -180,7 +169,7 @@ jobs:
   macos:
     needs: [cleanup-dev-release]
     # macOS is built and uploaded locally for releases until hosted runners are reliable.
-    if: github.event_name == 'workflow_dispatch' && inputs.build_macos
+    if: github.event_name == 'workflow_dispatch' && inputs.build_macos && !inputs.release_candidate
     strategy:
       fail-fast: false
       matrix:
@@ -237,16 +226,8 @@ jobs:
             dist/*.sha256
             dist/*.pkg
           if-no-files-found: error
-      - name: Publish Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/*.sha256
-            dist/*.pkg
-          token: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish Dev Release
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.release_candidate
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dev
@@ -258,8 +239,8 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
   updater:
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [windows, macos]
+    if: github.event_name == 'workflow_dispatch' && !inputs.release_candidate
+    needs: windows
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -278,12 +259,6 @@ jobs:
         env:
           GITHUB_EVENT_NAME: workflow_dispatch
         run: node scripts/update-version.mjs
-      - name: Telegram Notification
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          RELEASE_TYPE: release
-        run: pnpm telegram
       - name: Telegram Dev Notification
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -293,15 +268,8 @@ jobs:
         run: pnpm telegram:dev
       - name: Generate latest.yml
         run: pnpm updater
-      - name: Publish Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: latest.yml
-          body_path: changelog.md
-          token: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish Dev Release
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.release_candidate
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dev
@@ -310,20 +278,3 @@ jobs:
           prerelease: true
           draft: false
           token: ${{ secrets.GITHUB_TOKEN }}
-
-  winget:
-    if: startsWith(github.ref, 'refs/tags/v')
-    name: Update WinGet Package
-    needs: windows
-    runs-on: ubuntu-latest
-    steps:
-      - name: Get Tag Name
-        run: echo "VERSION=$(echo ${{ github.ref }} | tr -d 'refs/tags/v')" >> $GITHUB_ENV
-      - name: Submit to Winget
-        uses: vedantmgoyal9/winget-releaser@main
-        with:
-          identifier: Mihomo-Party.Mihomo-Party
-          version: ${{env.VERSION}}
-          release-tag: v${{env.VERSION}}
-          installers-regex: 'clash-party-windows-.*setup\.exe$'
-          token: ${{ secrets.POMPURIN404_TOKEN }}
