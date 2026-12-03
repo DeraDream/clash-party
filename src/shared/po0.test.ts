@@ -17,7 +17,14 @@ describe('po0 settings', () => {
           { token: 'invalid', name: 'ignored' }
         ]
       })
-    ).toEqual({ enable: true, pollSeconds: 1, tokens: [{ token: 'pgnfw_valid', name: 'first' }] })
+    ).toEqual({
+      enable: true,
+      pollSeconds: 1,
+      tokens: [{ token: 'pgnfw_valid', name: 'first', enabled: true }]
+    })
+    expect(
+      normalizePo0Settings({ tokens: [{ token: 'pgnfw_off', name: 'off', enabled: false }] }).tokens
+    ).toEqual([{ token: 'pgnfw_off', name: 'off', enabled: false }])
   })
 
   it('compares server /24 entries to the current exit', () => {

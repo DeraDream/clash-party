@@ -30,14 +30,45 @@ let failures = 0
 let generation = 0
 const signatures = new Map<string, string>()
 
-function schedule(): void {
+function enabledTokens(): Po0Settings['tokens'] {
+  return settings.tokens.filter((entry) => entry.enabled !== false)
+}
+
+function publishResults(
+  results: Po0TokenResult[],
+  kind: Po0State['lastRunKind'],
+  target?: string
+): void {
+  const current = target
+    ? [
+        ...state.results.filter(
+          (result) =>
+            result.token !== target && enabledTokens().some((entry) => entry.token === result.token)
+        ),
+        ...results
+      ]
+    : results
+  state = { running: false, lastRunAt: Date.now(), lastRunKind: kind, results: current }
+}
+
+function cancelScheduledPoll(): void {
   clearTimeout(timer)
-  if (!started || !settings.enable || settings.tokens.length === 0) return
+  timer = undefined
+  if (state.nextPollAt !== undefined || state.nextPollDelayMs !== undefined) {
+    state = { ...state, nextPollAt: undefined, nextPollDelayMs: undefined }
+  }
+}
+
+function schedule(): void {
+  cancelScheduledPoll()
+  if (!started || !settings.enable || enabledTokens().length === 0) return
   const interval = settings.pollSeconds * 1000
   const delay = failures
     ? Math.min(Math.max(interval, 30000), interval * 2 ** Math.min(failures, 5))
     : interval
+  state = { ...state, nextPollAt: Date.now() + delay, nextPollDelayMs: delay }
   timer = setTimeout(() => {
+    cancelScheduledPoll()
     void run('poll')
   }, delay)
 }
@@ -70,7 +101,7 @@ function networkSignature(): string {
 }
 
 function syncNetworkMonitor(): void {
-  if (!started || !settings.enable) {
+  if (!started || !settings.enable || enabledTokens().length === 0) {
     clearInterval(networkMonitor)
     networkMonitor = undefined
     return
@@ -98,8 +129,8 @@ function onSettings(config: IAppConfig): void {
   settings = next
   syncNetworkMonitor()
   const tokensChanged =
-    previous.tokens.map((it) => it.token).join('\n') !==
-    next.tokens.map((it) => it.token).join('\n')
+    JSON.stringify(previous.tokens.map(({ token, enabled }) => [token, enabled !== false])) !==
+    JSON.stringify(next.tokens.map(({ token, enabled }) => [token, enabled !== false]))
   if (previous.enable === next.enable && !tokensChanged) {
     state = {
       ...state,
@@ -112,7 +143,7 @@ function onSettings(config: IAppConfig): void {
     return
   }
   generation++
-  clearTimeout(timer)
+  cancelScheduledPoll()
   cancelRequests?.abort()
   client.reset()
   failures = 0
@@ -121,9 +152,15 @@ function onSettings(config: IAppConfig): void {
     routing = routing.catch(() => {}).then(applyRouting)
     void routing.catch((error) => log.warn('Failed to update po0 routing', error))
   }
-  if (!next.enable) {
+  if (!next.enable || enabledTokens().length === 0) {
     state = { running: false, results: [] }
   } else if (routeChanged || tokensChanged) {
+    state = {
+      ...state,
+      results: state.results.filter((result) =>
+        enabledTokens().some((entry) => entry.token === result.token)
+      )
+    }
     void run('poll')
   }
 }
@@ -151,7 +188,7 @@ export function po0NetworkChanged(): void {
   client.reset()
   generation++
   failures = 0
-  clearTimeout(timer)
+  cancelScheduledPoll()
   void run('poll')
 }
 
@@ -159,7 +196,7 @@ export function stopPo0(): void {
   started = false
   generation++
   cancelRequests?.abort()
-  clearTimeout(timer)
+  cancelScheduledPoll()
   clearInterval(networkMonitor)
   networkMonitor = undefined
   unsubscribe?.()
@@ -167,36 +204,41 @@ export function stopPo0(): void {
   client.reset()
 }
 
-export function runPo0(kind: 'query' | 'whitelist'): Promise<Po0State> {
-  return run(kind).then(() => state)
+export function runPo0(kind: 'query' | 'whitelist', targetToken?: string): Promise<Po0State> {
+  return run(kind, targetToken).then(() => state)
 }
 
-function run(kind: 'poll' | 'query' | 'whitelist'): Promise<void> {
+function run(kind: 'poll' | 'query' | 'whitelist', targetToken?: string): Promise<void> {
   // Serializes requests so a manual action cannot race an automatic check.
   const task = operation
     .catch(() => {})
     .then(async () => {
-      clearTimeout(timer)
       const version = generation
-      if (!started || !settings.enable || settings.tokens.length === 0) return
+      const tokens = targetToken
+        ? enabledTokens().filter((entry) => entry.token === targetToken)
+        : enabledTokens()
+      if (targetToken && (kind !== 'whitelist' || tokens.length === 0)) {
+        throw new Error('Selected po0 token is not enabled')
+      }
+      if (!started || !settings.enable || tokens.length === 0) return
+      cancelScheduledPoll()
       try {
         if (routingFailed) routing = applyRouting()
         await routing
       } catch (error) {
         if (version !== generation || !settings.enable) return
         log.warn('Could not apply po0 direct route; skipping whitelist', error)
-        state = {
-          running: false,
-          lastRunAt: Date.now(),
-          lastRunKind: kind,
-          results: settings.tokens.map(({ token, name }) => ({
+        publishResults(
+          tokens.map(({ token, name }) => ({
             token,
             name,
             type: 'error',
             whitelist: [],
             message: 'Direct route could not be applied'
-          }))
-        }
+          })),
+          kind,
+          targetToken
+        )
         failures++
         schedule()
         return
@@ -209,7 +251,7 @@ function run(kind: 'poll' | 'query' | 'whitelist'): Promise<void> {
       let results: Po0TokenResult[]
       try {
         results = await Promise.all(
-          settings.tokens.map(async ({ token, name }): Promise<Po0TokenResult> => {
+          tokens.map(async ({ token, name }): Promise<Po0TokenResult> => {
             if (kind === 'whitelist')
               return client.call(token, name, 'POST', false, controller.signal)
             const result = await client.call(token, name, 'GET', kind === 'poll', controller.signal)
@@ -227,18 +269,17 @@ function run(kind: 'poll' | 'query' | 'whitelist'): Promise<void> {
       } catch (error) {
         if (version !== generation || !settings.enable) return
         log.warn('Unexpected po0 request error', error)
-        state = {
-          running: false,
-          lastRunAt: Date.now(),
-          lastRunKind: kind,
-          results: settings.tokens.map(({ token, name }) => ({
+        publishResults(
+          tokens.map(({ token, name }) => ({
             token,
             name,
             type: 'error',
             whitelist: [],
             message: 'Request failed'
-          }))
-        }
+          })),
+          kind,
+          targetToken
+        )
         failures++
         schedule()
         return
@@ -250,7 +291,7 @@ function run(kind: 'poll' | 'query' | 'whitelist'): Promise<void> {
         ...result,
         name: settings.tokens.find((entry) => entry.token === result.token)?.name ?? result.name
       }))
-      state = { running: false, lastRunAt: Date.now(), lastRunKind: kind, results }
+      publishResults(results, kind, targetToken)
       failures = results.some((result) => result.type === 'error') ? failures + 1 : 0
       for (const result of results) {
         const signature = `${result.type}:${result.currentIp}`

@@ -65,7 +65,7 @@ interface IpcApi {
   getAppConfig: (force?: boolean) => Promise<IAppConfig>
   patchAppConfig: (patch: Partial<IAppConfig>) => Promise<void>
   getPo0State: () => Promise<Po0State>
-  runPo0: (kind: 'query' | 'whitelist') => Promise<Po0State>
+  runPo0: (kind: 'query' | 'whitelist', targetToken?: string) => Promise<Po0State>
   importMcpAgent: (agent: McpAgent) => Promise<McpAgentImportResult>
   setControlDns: (enabled: boolean, confirmation?: string) => Promise<IControlDnsApplyResult>
   takeDnsOverrideAutoDisabledNotice: () => Promise<boolean>

@@ -6,7 +6,11 @@ const mock = vi.hoisted(() => ({
   state: [] as unknown[],
   cursor: 0,
   config: {
-    po0: { enable: true, pollSeconds: 5, tokens: [{ token: 'pgnfw_existing', name: 'Server' }] }
+    po0: {
+      enable: true,
+      pollSeconds: 5,
+      tokens: [{ token: 'pgnfw_existing', name: 'Server', enabled: true }]
+    }
   },
   patch: vi.fn(async (_config: unknown) => {}),
   mutate: vi.fn(),
@@ -108,7 +112,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   mock.state = []
   mock.config = {
-    po0: { enable: true, pollSeconds: 5, tokens: [{ token: 'pgnfw_existing', name: 'Server' }] }
+    po0: {
+      enable: true,
+      pollSeconds: 5,
+      tokens: [{ token: 'pgnfw_existing', name: 'Server', enabled: true }]
+    }
   }
 })
 
@@ -135,12 +143,46 @@ describe('po0 redesigned page', () => {
 
   it('queries and whitelists through IPC without making up results', async () => {
     button(render(), 'po0.query').props.onClick()
-    await vi.waitFor(() => expect(mock.run).toHaveBeenCalledWith('query'))
+    await vi.waitFor(() => expect(mock.run).toHaveBeenCalledWith('query', undefined))
     button(render(), 'po0.whitelistNow').props.onClick()
-    await vi.waitFor(() => expect(mock.run).toHaveBeenCalledWith('whitelist'))
+    await vi.waitFor(() => expect(mock.run).toHaveBeenCalledWith('whitelist', undefined))
   })
 
-  it('edits an existing token without saving intermediate changes', async () => {
+  it('persists the per-token switch, excludes disabled accounts and supports targeted whitelist', async () => {
+    const toggle = elements(render()).find(
+      (item) =>
+        item.type === 'input' &&
+        (item.props as { 'aria-label'?: string })['aria-label'] === 'po0.toggleToken'
+    ) as ReactElement<{
+      checked: boolean
+      onChange: (event: { target: { checked: boolean } }) => void
+    }>
+    expect(toggle.props.checked).toBe(true)
+    toggle.props.onChange({ target: { checked: false } })
+    await vi.waitFor(() =>
+      expect(mock.patch).toHaveBeenCalledWith({
+        po0: {
+          enable: true,
+          pollSeconds: 5,
+          tokens: [{ token: 'pgnfw_existing', name: 'Server', enabled: false }]
+        }
+      })
+    )
+    mock.config.po0.tokens[0].enabled = false
+    const disabled = render()
+    expect(text(disabled)).toContain('po0.noEnabledToken')
+    expect(button(disabled, 'po0.query').props.disabled).toBe(true)
+    expect(
+      elements(disabled).some(
+        (item) => item.type === 'button' && text(item.props.children) === 'po0.whitelistOne'
+      )
+    ).toBe(false)
+    mock.config.po0.tokens[0].enabled = true
+    button(render(), 'po0.whitelistOne').props.onClick()
+    await vi.waitFor(() => expect(mock.run).toHaveBeenCalledWith('whitelist', 'pgnfw_existing'))
+  })
+
+  it('edits an existing token without sending intermediate changes', async () => {
     button(render(), 'po0.edit').props.onClick()
     expect(mock.patch).not.toHaveBeenCalled()
     expect(input(render(), 'pgnfw_ token', false).props.value).toBe('pgnfw_existing')
@@ -163,7 +205,7 @@ describe('po0 redesigned page', () => {
         po0: {
           enable: true,
           pollSeconds: 5,
-          tokens: [{ token: 'pgnfw_replacement', name: 'Server' }]
+          tokens: [{ token: 'pgnfw_replacement', name: 'Server', enabled: true }]
         }
       })
     )
@@ -201,8 +243,8 @@ describe('po0 redesigned page', () => {
           enable: true,
           pollSeconds: 5,
           tokens: [
-            { token: 'pgnfw_existing', name: 'Server' },
-            { token: 'pgnfw_added', name: 'New server' }
+            { token: 'pgnfw_existing', name: 'Server', enabled: true },
+            { token: 'pgnfw_added', name: 'New server', enabled: true }
           ]
         }
       })
@@ -236,6 +278,30 @@ describe('po0 redesigned page', () => {
           typeof item.props.className === 'string' && item.props.className.includes('bg-content1')
       )
     ).toBe(true)
+  })
+
+  it('shows a countdown and progress from the main-process schedule, not a simulated interval', () => {
+    const now = Date.now()
+    mock.state[0] = { running: false, results: [], nextPollAt: now + 5000, nextPollDelayMs: 5000 }
+    mock.state[1] = now
+    const progress = (page: ReactNode): number => {
+      const bar = elements(page).find(
+        (item) =>
+          item.type === 'div' &&
+          (item.props as { role?: string })['role'] === 'progressbar' &&
+          (item.props as { 'aria-label'?: string })['aria-label'] === 'po0.nextCheck'
+      )
+      return (bar?.props as { 'aria-valuenow'?: number })['aria-valuenow'] ?? -1
+    }
+    expect(progress(render())).toBe(0)
+    mock.state[1] = now + 2500
+    expect(progress(render())).toBe(50)
+    mock.state[1] = now + 5000
+    expect(progress(render())).toBe(100)
+    mock.config.po0.enable = false
+    const paused = render()
+    expect(progress(paused)).toBe(0)
+    expect(text(paused)).toContain('po0.paused')
   })
 
   it('preserves the editor and reports a failed save', async () => {

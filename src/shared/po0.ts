@@ -5,6 +5,8 @@ export const PO0_DIRECT_RULE = `IP-CIDR,${PO0_DIRECT_CIDR},DIRECT,no-resolve`
 export interface Po0TokenEntry {
   token: string
   name: string
+  // Old configs without this field remain enabled.
+  enabled?: boolean
 }
 
 export interface Po0Settings {
@@ -40,6 +42,9 @@ export interface Po0State {
   running: boolean
   lastRunAt?: number
   lastRunKind?: 'poll' | 'query' | 'whitelist'
+  // Scheduler timestamps are measured by the main process, including retry backoff.
+  nextPollAt?: number
+  nextPollDelayMs?: number
   results: Po0TokenResult[]
 }
 
@@ -57,7 +62,11 @@ export function normalizePo0Settings(input: Partial<Po0Settings> | undefined): P
   for (const entry of Array.isArray(input?.tokens) ? input.tokens : []) {
     if (!entry || !isPo0Token(entry.token) || seen.has(entry.token)) continue
     seen.add(entry.token)
-    tokens.push({ token: entry.token, name: typeof entry.name === 'string' ? entry.name : '' })
+    tokens.push({
+      token: entry.token,
+      name: typeof entry.name === 'string' ? entry.name : '',
+      enabled: entry.enabled !== false
+    })
   }
   const interval = input?.pollSeconds
   return {

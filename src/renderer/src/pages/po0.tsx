@@ -49,6 +49,7 @@ const Po0Page: React.FC = () => {
   const { appConfig, mutateAppConfig } = useAppConfig()
   const settings = normalizePo0Settings(appConfig?.po0)
   const [state, setState] = useState<Po0State>({ running: false, results: [] })
+  const [now, setNow] = useState(Date.now)
   const [busy, setBusy] = useState<'query' | 'whitelist' | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -64,6 +65,10 @@ const Po0Page: React.FC = () => {
   const lastRecorded = useRef<number | undefined>(undefined)
 
   useEffect(() => setIntervalInput(String(settings.pollSeconds)), [settings.pollSeconds])
+  useEffect(() => {
+    const clock = window.setInterval(() => setNow(Date.now()), 500)
+    return () => window.clearInterval(clock)
+  }, [])
   useEffect(() => {
     let active = true
     const refresh = (): void => {
@@ -107,11 +112,12 @@ const Po0Page: React.FC = () => {
     [mutateAppConfig]
   )
 
-  const action = async (kind: 'query' | 'whitelist'): Promise<void> => {
-    if (busy || !settings.enable || !settings.tokens.length) return
+  const action = async (kind: 'query' | 'whitelist', targetToken?: string): Promise<void> => {
+    if (busy || !settings.enable || !settings.tokens.some((entry) => entry.enabled !== false))
+      return
     setBusy(kind)
     try {
-      setState(await runPo0(kind))
+      setState(await runPo0(kind, targetToken))
       setError('')
     } catch (cause) {
       setError(String(cause))
@@ -140,9 +146,9 @@ const Po0Page: React.FC = () => {
       ...settings,
       tokens: editing
         ? settings.tokens.map((entry) =>
-            entry.token === editing ? { token, name: name.trim() } : entry
+            entry.token === editing ? { ...entry, token, name: name.trim() } : entry
           )
-        : [...settings.tokens, { token, name: name.trim() }]
+        : [...settings.tokens, { token, name: name.trim(), enabled: true }]
     }
     if (await save(next)) resetForm()
   }
@@ -157,7 +163,8 @@ const Po0Page: React.FC = () => {
     }
   }
 
-  const results = settings.tokens.map((entry) => ({
+  const activeTokens = settings.tokens.filter((entry) => entry.enabled !== false)
+  const results = activeTokens.map((entry) => ({
     entry,
     result: state.results.find((result) => result.token === entry.token)
   }))
@@ -167,14 +174,29 @@ const Po0Page: React.FC = () => {
     ? t('po0.off')
     : !settings.tokens.length
       ? t('po0.noToken')
-      : results.every(({ result }) => !result)
-        ? t('po0.waiting')
-        : applied === results.length
-          ? t('po0.applied')
-          : applied > 0
-            ? t('po0.partial', { applied, total: results.length })
-            : t('po0.notApplied')
-  const ready = settings.enable && settings.tokens.length > 0 && !busy && !saving
+      : !activeTokens.length
+        ? t('po0.noEnabledToken')
+        : results.every(({ result }) => !result)
+          ? t('po0.waiting')
+          : applied === results.length
+            ? t('po0.applied')
+            : applied > 0
+              ? t('po0.partial', { applied, total: results.length })
+              : t('po0.notApplied')
+  const ready = settings.enable && activeTokens.length > 0 && !busy && !saving
+  const nextPollSeconds = state.nextPollAt
+    ? Math.max(0, Math.ceil((state.nextPollAt - now) / 1000))
+    : undefined
+  const pollProgress =
+    settings.enable && state.nextPollAt && state.nextPollDelayMs
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            ((now - state.nextPollAt + state.nextPollDelayMs) / state.nextPollDelayMs) * 100
+          )
+        )
+      : 0
 
   return (
     <BasePage title={t('po0.title')}>
@@ -303,9 +325,30 @@ const Po0Page: React.FC = () => {
                 className={`${field} w-24 text-right font-mono`}
               />
             </label>
-            <p className="text-xs text-default-500">
-              {t('po0.intervalHint')} · {t('po0.scheduleHint')}
-            </p>
+            <div className="flex items-center gap-3 text-xs text-default-500">
+              <div
+                role="progressbar"
+                aria-label={t('po0.nextCheck')}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(pollProgress)}
+                className="h-1 flex-1 overflow-hidden rounded-full bg-default-200"
+              >
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-500"
+                  style={{ width: `${pollProgress}%` }}
+                />
+              </div>
+              <span role="timer" className="shrink-0 font-mono tabular-nums">
+                {!settings.enable
+                  ? t('po0.paused')
+                  : !activeTokens.length
+                    ? t('po0.noEnabledToken')
+                    : nextPollSeconds !== undefined
+                      ? t('po0.nextCheckSeconds', { seconds: nextPollSeconds })
+                      : t('po0.checking')}
+              </span>
+            </div>
           </section>
         </div>
 
@@ -320,13 +363,14 @@ const Po0Page: React.FC = () => {
 
         <div className="grid min-w-0 gap-5 lg:grid-cols-12 lg:items-stretch">
           <section className={`${surface} flex min-w-0 flex-col overflow-hidden lg:col-span-5`}>
-            <header className="flex min-h-14 items-center justify-between border-b border-divider px-5 py-3">
+            <header className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b border-divider px-5 py-3">
               <h2 className="font-semibold">
                 {t('po0.tokens')}{' '}
                 <span className="ml-2 rounded-full bg-default-100 px-2 py-0.5 font-mono text-xs text-default-500">
                   {settings.tokens.length}
                 </span>
               </h2>
+              <span className="text-xs text-default-500">{t('po0.enabledHint')}</span>
             </header>
             <div className="flex h-[360px] flex-col gap-3 overflow-y-auto p-4 sm:p-5">
               {!settings.tokens.length && (
@@ -337,7 +381,10 @@ const Po0Page: React.FC = () => {
                 </p>
               )}
               {settings.tokens.map((entry) => (
-                <div key={entry.token} className={`${inset} min-w-0 shrink-0 p-3`}>
+                <div
+                  key={entry.token}
+                  className={`${inset} min-w-0 shrink-0 p-3 ${entry.enabled === false ? 'opacity-55' : ''}`}
+                >
                   {editing === entry.token ? (
                     <div className="flex flex-col gap-2">
                       <input
@@ -370,38 +417,59 @@ const Po0Page: React.FC = () => {
                     </div>
                   ) : (
                     <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold">
-                          {entry.name || po0TokenLabel(entry.token)}
-                        </div>
-                        <div className="mt-1 flex items-center gap-1">
-                          <code className="truncate text-xs text-default-500">
-                            {revealed === entry.token ? entry.token : po0TokenLabel(entry.token)}
-                          </code>
-                          <button
-                            type="button"
-                            className={smallButton}
-                            aria-label={
-                              revealed === entry.token ? t('po0.hideToken') : t('po0.showToken')
-                            }
-                            onClick={() =>
-                              setRevealed(revealed === entry.token ? null : entry.token)
-                            }
-                          >
-                            {revealed === entry.token ? (
-                              <LuEyeOff aria-hidden="true" size={14} />
-                            ) : (
-                              <LuEye aria-hidden="true" size={14} />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            className={smallButton}
-                            aria-label={t('po0.copyToken')}
-                            onClick={() => void copy(entry.token)}
-                          >
-                            <LuCopy aria-hidden="true" size={14} />
-                          </button>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <input
+                          type="checkbox"
+                          checked={entry.enabled !== false}
+                          disabled={saving || !appConfig}
+                          aria-label={t('po0.toggleToken', {
+                            name: entry.name || po0TokenLabel(entry.token)
+                          })}
+                          className="size-4 shrink-0 cursor-pointer accent-primary"
+                          onChange={(event) =>
+                            void save({
+                              ...settings,
+                              tokens: settings.tokens.map((item) =>
+                                item.token === entry.token
+                                  ? { ...item, enabled: event.target.checked }
+                                  : item
+                              )
+                            })
+                          }
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold">
+                            {entry.name || po0TokenLabel(entry.token)}
+                          </div>
+                          <div className="mt-1 flex items-center gap-1">
+                            <code className="truncate text-xs text-default-500">
+                              {revealed === entry.token ? entry.token : po0TokenLabel(entry.token)}
+                            </code>
+                            <button
+                              type="button"
+                              className={smallButton}
+                              aria-label={
+                                revealed === entry.token ? t('po0.hideToken') : t('po0.showToken')
+                              }
+                              onClick={() =>
+                                setRevealed(revealed === entry.token ? null : entry.token)
+                              }
+                            >
+                              {revealed === entry.token ? (
+                                <LuEyeOff aria-hidden="true" size={14} />
+                              ) : (
+                                <LuEye aria-hidden="true" size={14} />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              className={smallButton}
+                              aria-label={t('po0.copyToken')}
+                              onClick={() => void copy(entry.token)}
+                            >
+                              <LuCopy aria-hidden="true" size={14} />
+                            </button>
+                          </div>
                         </div>
                       </div>
                       <div className="flex shrink-0 gap-1">
@@ -501,24 +569,35 @@ const Po0Page: React.FC = () => {
               <h2 className="font-semibold">
                 {t('po0.whitelist')}{' '}
                 <span className="ml-2 text-xs font-normal text-default-500">
-                  {t('po0.coverage', { applied, total: settings.tokens.length })}
+                  {t('po0.coverage', { applied, total: activeTokens.length })}
                 </span>
               </h2>
             </header>
             <div className="flex h-[360px] flex-col gap-3 overflow-y-auto p-4 sm:p-5">
-              {!settings.tokens.length && (
+              {!activeTokens.length && (
                 <p
                   className={`${inset} flex flex-1 items-center justify-center p-4 text-center text-sm text-default-500`}
                 >
-                  {t('po0.noToken')}
+                  {settings.tokens.length ? t('po0.noEnabledToken') : t('po0.noToken')}
                 </p>
               )}
               {results.map(({ entry, result }) => (
                 <article key={entry.token} className={`${inset} min-w-0 shrink-0 p-4`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="min-w-0 truncate text-sm font-semibold">
-                      {entry.name || po0TokenLabel(entry.token)}
-                    </h3>
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <h3 className="min-w-0 truncate text-sm font-semibold">
+                        {entry.name || po0TokenLabel(entry.token)}
+                      </h3>
+                      {ready && result?.type !== 'applied' && (
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-primary hover:underline"
+                          onClick={() => void action('whitelist', entry.token)}
+                        >
+                          {t('po0.whitelistOne')}
+                        </button>
+                      )}
+                    </div>
                     <span
                       className={`rounded-full px-2.5 py-1 text-xs font-medium ${result ? resultTone(result.type) : 'bg-default-200 text-default-500'}`}
                     >
@@ -575,7 +654,7 @@ const Po0Page: React.FC = () => {
             </div>
             <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-t border-divider bg-default-50 px-4 py-3 text-xs text-default-500">
               <span>{t('po0.listHint')}</span>
-              {ready && applied < settings.tokens.length && (
+              {ready && applied < activeTokens.length && (
                 <button
                   type="button"
                   className="font-medium text-primary hover:underline"

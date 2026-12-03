@@ -141,8 +141,6 @@ jobs:
           }
       - name: Generate checksums
         run: pnpm checksum setup.exe portable.7z
-      - name: Copy Legacy Artifacts
-        run: pnpm copy-legacy
       - name: Upload Artifacts
         if: startsWith(github.ref, 'refs/heads/')
         uses: actions/upload-artifact@v6
@@ -168,8 +166,8 @@ jobs:
 
   macos:
     needs: [cleanup-dev-release]
-    # macOS is built and uploaded locally for releases until hosted runners are reliable.
-    if: github.event_name == 'workflow_dispatch' && inputs.build_macos && !inputs.release_candidate
+    # macOS arm64 release candidates are built on GitHub; no automatic release publishing.
+    if: github.event_name == 'workflow_dispatch' && inputs.build_macos
     strategy:
       fail-fast: false
       matrix:
@@ -194,7 +192,7 @@ jobs:
           pnpm install
           pnpm add -D electron@32.2.2
       - name: Update Version for Dev Build
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.release_candidate
         env:
           GITHUB_EVENT_NAME: workflow_dispatch
         run: node scripts/update-version.mjs
@@ -215,8 +213,6 @@ jobs:
           pnpm build:mac --${{ matrix.arch }}
       - name: Generate checksums
         run: pnpm checksum .pkg
-      - name: Copy Legacy Artifacts
-        run: pnpm copy-legacy
       - name: Upload Artifacts
         if: startsWith(github.ref, 'refs/heads/')
         uses: actions/upload-artifact@v6
