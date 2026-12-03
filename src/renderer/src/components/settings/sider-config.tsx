@@ -20,6 +20,7 @@ const titleMap: Record<string, string> = {
   logCardStatus: 'sider.cards.logs',
   substoreCardStatus: 'sider.cards.substore',
   networkCardStatus: 'sider.cards.network',
+  po0CardStatus: 'po0.title',
   usageCardStatus: 'sider.cards.traffic'
 }
 
@@ -48,6 +49,7 @@ const SiderConfig: FC = () => {
     logCardStatus: appConfig?.logCardStatus || 'col-span-1',
     substoreCardStatus: appConfig?.substoreCardStatus || 'col-span-1',
     networkCardStatus: appConfig?.networkCardStatus || 'col-span-1',
+    po0CardStatus: appConfig?.po0CardStatus || 'col-span-1',
     usageCardStatus: appConfig?.usageCardStatus || 'col-span-1'
   }
 

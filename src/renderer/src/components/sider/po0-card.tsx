@@ -11,6 +11,7 @@ import SiderItem from './sider-item'
 const Po0Card: React.FC<{ iconOnly?: boolean; expanded?: boolean }> = ({ iconOnly, expanded }) => {
   const { t } = useTranslation()
   const { appConfig } = useAppConfig()
+  const { po0CardStatus = 'col-span-1' } = appConfig || {}
   const match = useLocation().pathname === '/po0'
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: 'po0'
@@ -19,6 +20,7 @@ const Po0Card: React.FC<{ iconOnly?: boolean; expanded?: boolean }> = ({ iconOnl
   if (iconOnly)
     return (
       <SiderItem
+        className={po0CardStatus}
         title={title}
         route="/po0"
         icon={<IoShieldCheckmarkOutline className="text-[20px]" />}
@@ -36,7 +38,7 @@ const Po0Card: React.FC<{ iconOnly?: boolean; expanded?: boolean }> = ({ iconOnl
         ),
         transition
       }}
-      className="col-span-1"
+      className={po0CardStatus}
     >
       <Card
         fullWidth

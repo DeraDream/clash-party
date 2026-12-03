@@ -334,6 +334,7 @@ interface IAppConfig {
   profileCardStatus?: CardStatus
   proxyCardStatus?: CardStatus
   networkCardStatus?: CardStatus
+  po0CardStatus?: CardStatus
   resourceCardStatus?: CardStatus
   ruleCardStatus?: CardStatus
   sniffCardStatus?: CardStatus

@@ -20,6 +20,7 @@ import {
 
 export const defaultConfig: IAppConfig = {
   po0: DEFAULT_PO0_SETTINGS,
+  po0CardStatus: 'col-span-1',
   mcpEnabled: false,
   mcpAllowWrites: false,
   mcpAutoApprove: false,
