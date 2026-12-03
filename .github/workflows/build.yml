@@ -179,7 +179,8 @@ jobs:
 
   macos:
     needs: [cleanup-dev-release]
-    if: always() && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_macos))
+    # macOS is built and uploaded locally for releases until hosted runners are reliable.
+    if: github.event_name == 'workflow_dispatch' && inputs.build_macos
     strategy:
       fail-fast: false
       matrix:

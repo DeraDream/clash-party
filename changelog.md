@@ -1,3 +1,16 @@
+# 2.0.8
+
+## 新功能
+
+- 新增 Windows 与 Apple Silicon macOS 的 po0 防火墙自动加白页面，支持多 token、自动轮询和真实出口直连
+- 应用内更新、下载链接及项目入口切换至 DeraDream/clash-party
+
+## 修复
+
+- 修复 po0 单个 token 连接失败时可能打断其他 token 查询的问题
+
+---
+
 # 2.0.5
 
 ## 新功能
