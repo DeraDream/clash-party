@@ -9,7 +9,8 @@ const mock = vi.hoisted(() => ({
     po0: { enable: true, pollSeconds: 5, tokens: [{ token: 'pgnfw_existing', name: 'Server' }] }
   },
   patch: vi.fn(async (_config: unknown) => {}),
-  mutate: vi.fn()
+  mutate: vi.fn(),
+  run: vi.fn(async (_kind: string) => ({ running: false, results: [] }))
 }))
 
 vi.mock('react', async (original) => ({
@@ -26,16 +27,9 @@ vi.mock('react', async (original) => ({
     ]
   },
   useEffect: () => {},
+  useRef: (initial: unknown) => ({ current: initial }),
   useCallback: (callback: unknown) => callback
 }))
-vi.mock('@heroui/react', () =>
-  Object.fromEntries(
-    ['Button', 'Card', 'CardBody', 'Chip', 'Input', 'Progress', 'Switch'].map((name) => [
-      name,
-      name
-    ])
-  )
-)
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('@renderer/components/base/base-page', () => ({ default: 'BasePage' }))
 vi.mock('@renderer/hooks/use-app-config', () => ({
@@ -43,26 +37,57 @@ vi.mock('@renderer/hooks/use-app-config', () => ({
 }))
 vi.mock('@renderer/utils/ipc', () => ({
   getPo0State: vi.fn(async () => ({ results: [], running: false })),
-  runPo0: vi.fn(),
+  runPo0: mock.run,
   patchAppConfig: mock.patch
 }))
 
-function elements(node: ReactNode): ReactElement<{ children?: ReactNode }>[] {
+function elements(node: ReactNode): ReactElement<{ children?: ReactNode; className?: string }>[] {
   if (Array.isArray(node)) return node.flatMap(elements)
-  if (!isValidElement<{ children?: ReactNode }>(node)) return []
+  if (!isValidElement<{ children?: ReactNode; className?: string }>(node)) return []
   return [node, ...elements(node.props.children)]
 }
 
-function element<P>(node: ReactNode, type: string, label?: string): ReactElement<P> {
-  const found = elements(node).find(
-    (item) =>
-      item.type === type &&
-      (label === undefined ||
-        item.props.children === label ||
-        (item.props as { label?: string }).label === label)
+function text(node: ReactNode): string {
+  if (Array.isArray(node)) return node.map(text).join('')
+  if (isValidElement<{ children?: ReactNode }>(node)) return text(node.props.children)
+  return typeof node === 'string' || typeof node === 'number' ? String(node) : ''
+}
+
+function button(
+  page: ReactNode,
+  label: string
+): ReactElement<{
+  onClick: () => void
+  disabled?: boolean
+}> {
+  const match = elements(page).find(
+    (item) => item.type === 'button' && text(item.props.children) === label
   )
-  if (!found) throw new Error(`Missing ${type} ${label}`)
-  return found as ReactElement<P>
+  if (!match) throw new Error(`Missing button ${label}`)
+  return match as ReactElement<{ onClick: () => void; disabled?: boolean }>
+}
+
+function input(
+  page: ReactNode,
+  label: string,
+  disabled = false
+): ReactElement<{
+  value: string
+  onChange: (event: { target: { value: string } }) => void
+  disabled?: boolean
+}> {
+  const match = elements(page).find(
+    (item) =>
+      item.type === 'input' &&
+      (item.props as { 'aria-label'?: string; disabled?: boolean })['aria-label'] === label &&
+      Boolean((item.props as { disabled?: boolean }).disabled) === disabled
+  )
+  if (!match) throw new Error(`Missing input ${label}`)
+  return match as ReactElement<{
+    value: string
+    onChange: (event: { target: { value: string } }) => void
+    disabled?: boolean
+  }>
 }
 
 function render(): ReactNode {
@@ -70,6 +95,13 @@ function render(): ReactNode {
   const tree = Po0Page({})
   if (tree instanceof Promise) throw new Error('Expected a synchronous page')
   return tree
+}
+
+function submitAdd(): void {
+  const form = elements(render()).find((item) => item.type === 'form') as ReactElement<{
+    onSubmit: (event: { preventDefault: () => void }) => void
+  }>
+  form.props.onSubmit({ preventDefault: vi.fn() })
 }
 
 beforeEach(() => {
@@ -80,100 +112,141 @@ beforeEach(() => {
   }
 })
 
-describe('po0 page interactions', () => {
-  it('edits an existing token without sending intermediate changes and refreshes after saving', async () => {
-    const page = render()
-    element<{ onPress: () => void }>(page, 'Button', 'po0.edit').props.onPress()
+describe('po0 redesigned page', () => {
+  it('uses the persisted auto toggle and interval presets rather than a local scheduler', async () => {
+    const toggle = elements(render()).find(
+      (item) => item.type === 'input' && (item.props as { role?: string }).role === 'switch'
+    ) as ReactElement<{
+      onChange: (event: { target: { checked: boolean } }) => void
+    }>
+    toggle.props.onChange({ target: { checked: false } })
+    await vi.waitFor(() =>
+      expect(mock.patch).toHaveBeenCalledWith({
+        po0: { enable: false, pollSeconds: 5, tokens: mock.config.po0.tokens }
+      })
+    )
+    button(render(), '15s').props.onClick()
+    await vi.waitFor(() =>
+      expect(mock.patch).toHaveBeenCalledWith({
+        po0: { enable: true, pollSeconds: 15, tokens: mock.config.po0.tokens }
+      })
+    )
+  })
+
+  it('queries and whitelists through IPC without making up results', async () => {
+    button(render(), 'po0.query').props.onClick()
+    await vi.waitFor(() => expect(mock.run).toHaveBeenCalledWith('query'))
+    button(render(), 'po0.whitelistNow').props.onClick()
+    await vi.waitFor(() => expect(mock.run).toHaveBeenCalledWith('whitelist'))
+  })
+
+  it('edits an existing token without saving intermediate changes', async () => {
+    button(render(), 'po0.edit').props.onClick()
     expect(mock.patch).not.toHaveBeenCalled()
-    const editor = render()
-    const tokenField = element<{ value: string; onValueChange: (value: string) => void }>(
-      editor,
-      'Input',
-      'pgnfw_ token'
-    )
-    expect(tokenField.props.value).toBe('pgnfw_existing')
-    tokenField.props.onValueChange('pgnfw_replacement')
-    const nameField = element<{ onValueChange: (value: string) => void }>(
-      render(),
-      'Input',
-      'po0.name'
-    )
-    nameField.props.onValueChange('New name')
-    element<{ onPress: () => void }>(render(), 'Button', 'po0.save').props.onPress()
+    expect(input(render(), 'pgnfw_ token', false).props.value).toBe('pgnfw_existing')
+    input(render(), 'pgnfw_ token', false).props.onChange({
+      target: { value: 'pgnfw_replacement' }
+    })
+    // The add-token fields are disabled while editing.
+    expect(
+      elements(render()).some(
+        (item) =>
+          item.type === 'input' &&
+          (item.props as { 'aria-label'?: string; disabled?: boolean })['aria-label'] ===
+            'po0.name' &&
+          (item.props as { disabled?: boolean }).disabled
+      )
+    ).toBe(true)
+    button(render(), 'po0.save').props.onClick()
     await vi.waitFor(() =>
       expect(mock.patch).toHaveBeenCalledWith({
         po0: {
           enable: true,
           pollSeconds: 5,
-          tokens: [{ token: 'pgnfw_replacement', name: 'New name' }]
+          tokens: [{ token: 'pgnfw_replacement', name: 'Server' }]
         }
       })
     )
     expect(mock.mutate).toHaveBeenCalledOnce()
   })
 
-  it('rejects invalid and duplicate tokens without changing config', () => {
-    const tokenInput = element<{ onValueChange: (value: string) => void }>(
-      render(),
-      'Input',
-      'pgnfw_ token'
-    )
-    tokenInput.props.onValueChange('invalid')
-    element<{ onPress: () => void }>(render(), 'Button', 'po0.add').props.onPress()
+  it('rejects invalid and duplicate tokens, and only deletes after confirmation', async () => {
+    input(render(), 'pgnfw_ token').props.onChange({ target: { value: 'invalid' } })
+    submitAdd()
     expect(mock.patch).not.toHaveBeenCalled()
     expect(elements(render()).some((item) => item.props.children === 'po0.invalid')).toBe(true)
 
-    element<{ onValueChange: (value: string) => void }>(
-      render(),
-      'Input',
-      'pgnfw_ token'
-    ).props.onValueChange('pgnfw_existing')
-    element<{ onPress: () => void }>(render(), 'Button', 'po0.add').props.onPress()
+    input(render(), 'pgnfw_ token').props.onChange({ target: { value: 'pgnfw_existing' } })
+    submitAdd()
     expect(mock.patch).not.toHaveBeenCalled()
     expect(elements(render()).some((item) => item.props.children === 'po0.duplicate')).toBe(true)
+
+    button(render(), 'po0.delete').props.onClick()
+    expect(mock.patch).not.toHaveBeenCalled()
+    button(render(), 'po0.confirmDelete').props.onClick()
+    await vi.waitFor(() =>
+      expect(mock.patch).toHaveBeenCalledWith({
+        po0: { enable: true, pollSeconds: 5, tokens: [] }
+      })
+    )
   })
 
-  it('deletes a token and toggles auto whitelist through persisted settings', async () => {
-    element<{ onPress: () => void }>(render(), 'Button', 'po0.delete').props.onPress()
+  it('adds a token through persistent config and hides the full token by default', async () => {
+    input(render(), 'po0.name').props.onChange({ target: { value: 'New server' } })
+    input(render(), 'pgnfw_ token').props.onChange({ target: { value: 'pgnfw_added' } })
+    submitAdd()
     await vi.waitFor(() =>
       expect(mock.patch).toHaveBeenCalledWith({
         po0: {
           enable: true,
           pollSeconds: 5,
-          tokens: []
+          tokens: [
+            { token: 'pgnfw_existing', name: 'Server' },
+            { token: 'pgnfw_added', name: 'New server' }
+          ]
         }
       })
     )
-    mock.patch.mockClear()
-    element<{ onValueChange: (enabled: boolean) => void }>(
-      render(),
-      'Switch',
-      'po0.auto'
-    ).props.onValueChange(false)
-    await vi.waitFor(() =>
-      expect(mock.patch).toHaveBeenCalledWith({
-        po0: {
-          enable: false,
-          pollSeconds: 5,
-          tokens: [{ token: 'pgnfw_existing', name: 'Server' }]
-        }
-      })
-    )
+    expect(mock.mutate).toHaveBeenCalledOnce()
+    expect(text(render())).not.toContain('pgnfw_existing')
   })
 
-  it('keeps the edit form and shows an error when saving fails', async () => {
+  it('renders actual per-token results and follows app theme classes', () => {
+    mock.state[0] = {
+      running: false,
+      lastRunAt: 1700000000000,
+      lastRunKind: 'poll',
+      results: [
+        {
+          token: 'pgnfw_existing',
+          name: 'Server',
+          type: 'applied',
+          currentIp: '61.141.183.123',
+          whitelist: [{ ip: '61.141.183.0/24', slot: 1 }],
+          limit: 5
+        }
+      ]
+    }
+    const page = render()
+    expect(text(page)).toContain('61.141.183.0/24')
+    expect(text(page)).toContain('po0.result.applied')
+    expect(
+      elements(page).some(
+        (item) =>
+          typeof item.props.className === 'string' && item.props.className.includes('bg-content1')
+      )
+    ).toBe(true)
+  })
+
+  it('preserves the editor and reports a failed save', async () => {
     mock.patch.mockRejectedValueOnce(new Error('write failed'))
-    element<{ onPress: () => void }>(render(), 'Button', 'po0.edit').props.onPress()
-    element<{ onPress: () => void }>(render(), 'Button', 'po0.save').props.onPress()
+    button(render(), 'po0.edit').props.onClick()
+    button(render(), 'po0.save').props.onClick()
     await vi.waitFor(() =>
-      expect(
-        elements(render()).some(
-          (item) => item.type === 'p' && item.props.children === 'Error: write failed'
-        )
-      ).toBe(true)
+      expect(elements(render()).some((item) => item.props.children === 'Error: write failed')).toBe(
+        true
+      )
     )
-    expect(element<{ value: string }>(render(), 'Input', 'pgnfw_ token').props.value).toBe(
-      'pgnfw_existing'
-    )
+    expect(input(render(), 'pgnfw_ token').props.value).toBe('pgnfw_existing')
   })
 })
