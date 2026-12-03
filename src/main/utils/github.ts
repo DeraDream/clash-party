@@ -12,12 +12,7 @@ import { createLogger } from './logger'
 
 const log = createLogger('GitHub')
 
-const GITHUB_PROXIES = [
-  'https://gh-proxy.org',
-  'https://ghfast.top',
-  'https://down.clashparty.org',
-  'https://download.mihomo.party'
-]
+const GITHUB_PROXIES = ['https://gh-proxy.org', 'https://ghfast.top']
 
 function cleanupTempFile(path: string): void {
   try {
@@ -28,6 +23,10 @@ function cleanupTempFile(path: string): void {
 }
 
 function buildDownloadUrls(githubUrl: string, proxyPref = ''): string[] {
+  // Ignore retired upstream-owned mirrors still present in saved settings.
+  if (['https://down.clashparty.org', 'https://download.mihomo.party'].includes(proxyPref)) {
+    proxyPref = 'auto'
+  }
   if (proxyPref === 'direct') return [githubUrl]
   if (proxyPref && proxyPref !== 'auto') return [`${proxyPref}/${githubUrl}`]
   return [...GITHUB_PROXIES.map((p) => `${p}/${githubUrl}`), githubUrl]

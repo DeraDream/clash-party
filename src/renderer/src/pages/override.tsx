@@ -161,7 +161,7 @@ const Override: React.FC = () => {
             isIconOnly
             className="app-nodrag"
             onPress={() => {
-              open('https://clashparty.org/docs/guide/override')
+              open('https://github.com/DeraDream/clash-party#readme')
             }}
           >
             <HiOutlineDocumentText className="text-lg" />
